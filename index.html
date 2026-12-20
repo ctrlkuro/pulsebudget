@@ -376,7 +376,7 @@
           income: Number(parsed.income) || 33000,
           budget: Number(parsed.budget) || 30000,
           webhook: String(parsed.webhook || ""),
-          expenses: Array.isArray(parsed.expenses) && parsed.expenses.length
+          expenses: Array.isArray(parsed.expenses)
             ? parsed.expenses
             : structuredClone(DEFAULT_STATE.expenses)
         };
