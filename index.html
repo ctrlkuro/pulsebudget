@@ -624,6 +624,7 @@
         <button id="historyBtn" type="button">History</button>
         <button id="syncDrawerBtn" type="button">Sync Config</button>
         <button id="openCatDrawerBtn" type="button" title="Add or manage categories">+ Category</button>
+        <button id="restoreBackupBtn" type="button">Restore Backup</button>
         <button id="resetBtn" type="button">Reset Default</button>
       </div>
     </header>
@@ -922,12 +923,18 @@
     }
 
     let state = loadState();
+    window.__pulseState = state;
+    const BACKUP_KEY = "pulsebudget_state_backup_v1";
     function saveState(markDirty = true) {
       if (markDirty) {
         state.updatedAt = Date.now();
         state.dirty = true;
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const serialized = JSON.stringify(state);
+      localStorage.setItem(STORAGE_KEY, serialized);
+      if (Array.isArray(state.expenses) && state.expenses.length) {
+        localStorage.setItem(BACKUP_KEY, serialized);
+      }
     }
 
     const fmtPhp = (n) => "₱" + Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1293,6 +1300,35 @@
       showToast("Exported CSV");
     });
 
+    document.getElementById("restoreBackupBtn")?.addEventListener("click", () => {
+      try {
+        const raw = localStorage.getItem(BACKUP_KEY) || localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+          showToast("No backup found in this browser");
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.expenses)) {
+          showToast("Backup data is invalid");
+          return;
+        }
+        state = {
+          ...structuredClone(DEFAULT_STATE),
+          ...parsed,
+          myIncome: parsed.myIncome !== undefined ? (Number(parsed.myIncome) || 0) : (Number(parsed.income) || 33000),
+          partnerIncome: Number(parsed.partnerIncome) || 0,
+          budget: Number(parsed.budget) || 30000,
+          expenses: parsed.expenses
+        };
+        state.income = (Number(state.myIncome) || 0) + (Number(state.partnerIncome) || 0);
+        saveState(false);
+        render();
+        showToast("Restored local backup");
+      } catch (err) {
+        showToast("Could not restore backup");
+      }
+    });
+
     document.getElementById("resetBtn").addEventListener("click", () => {
       const keepWebhook = state.webhook || "";
       state = structuredClone(DEFAULT_STATE);
@@ -1563,3 +1599,187 @@
       const cats = getCategories();
       state.categories = cats;
 
+      const prevFilter = catFilterSelect.value;
+      catFilterSelect.innerHTML = `<option value="All">All Categories</option>` +
+        cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+      catFilterSelect.value = (prevFilter === "All" || cats.includes(prevFilter)) ? prevFilter : "All";
+
+      const prevEdit = editCatSelect.value;
+      editCatSelect.innerHTML = cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+      if (cats.includes(prevEdit)) editCatSelect.value = prevEdit;
+
+      const currentExp = expCatSelect.value || expCatLabel.textContent || cats[0];
+      expCatSelect.innerHTML = cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+      expCatMenu.innerHTML = cats.map((c) =>
+        `<button type="button" class="cat-option" role="option" aria-selected="false" data-val="${escapeHtml(c)}">${escapeHtml(c)}</button>`
+      ).join("");
+      setExpCatValue(currentExp);
+
+      const catList = document.getElementById("catList");
+      if (catList) {
+        catList.innerHTML = cats.map((c) => `<span class="badge">${escapeHtml(c)}</span>`).join("");
+      }
+      const catChips = document.getElementById("catChips");
+      if (catChips) {
+        catChips.innerHTML = cats.map((c) => `<span class="badge">${escapeHtml(c)}</span>`).join("");
+      }
+    }
+
+    if (expCatBtn && expCatPicker && expCatMenu) {
+      expCatBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const isOpen = expCatPicker.classList.toggle("open");
+        expCatBtn.setAttribute("aria-expanded", String(isOpen));
+      });
+
+      expCatMenu.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".cat-option");
+        if (!btn) return;
+        setExpCatValue(btn.dataset.val);
+        expCatPicker.classList.remove("open");
+        expCatBtn.setAttribute("aria-expanded", "false");
+        expCatBtn.focus();
+      });
+
+      document.addEventListener("click", (ev) => {
+        if (!expCatPicker.contains(ev.target)) {
+          expCatPicker.classList.remove("open");
+          expCatBtn.setAttribute("aria-expanded", "false");
+        }
+      });
+
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && expCatPicker.classList.contains("open")) {
+          expCatPicker.classList.remove("open");
+          expCatBtn.setAttribute("aria-expanded", "false");
+        }
+      });
+    }
+
+    const catDrawer = document.getElementById("catDrawer");
+    const openCatDrawerBtn = document.getElementById("openCatDrawerBtn");
+    const closeCatDrawerBtn = document.getElementById("closeCatDrawerBtn");
+    const addCatForm = document.getElementById("addCatForm");
+    const newCatInput = document.getElementById("newCatInput");
+
+    if (openCatDrawerBtn && catDrawer) {
+      openCatDrawerBtn.addEventListener("click", () => {
+        syncCategories();
+        catDrawer.classList.add("open");
+        newCatInput?.focus();
+      });
+    }
+    closeCatDrawerBtn?.addEventListener("click", () => catDrawer.classList.remove("open"));
+    catDrawer?.addEventListener("click", (ev) => {
+      if (ev.target === catDrawer) catDrawer.classList.remove("open");
+    });
+    addCatForm?.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const name = newCatInput.value.trim();
+      if (!name) return;
+      const cats = getCategories();
+      if (!cats.some((c) => c.toLowerCase() === name.toLowerCase())) {
+        cats.push(name);
+        state.categories = cats;
+        saveState();
+      }
+      syncCategories();
+      setExpCatValue(name);
+      newCatInput.value = "";
+      catDrawer.classList.remove("open");
+      showToast(`Added category "${name}"`);
+    });
+
+    (function initAuroraCanvas() {
+      const canvas = document.getElementById("auroraCanvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let w = 0, h = 0, dpr = 1;
+      let t = 0;
+      let mx = 0, my = 0;
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        w = canvas.clientWidth || window.innerWidth;
+        h = canvas.clientHeight || window.innerHeight;
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      document.addEventListener("pointermove", (ev) => {
+        mx = (ev.clientX / Math.max(window.innerWidth, 1) - 0.5) * 2;
+        my = (ev.clientY / Math.max(window.innerHeight, 1) - 0.5) * 2;
+      }, { passive: true });
+
+      const ribbons = [
+        { color: "rgba(139, 92, 246, 0.24)", amp: 85, freq: 0.0032, speed: 0.008, yBase: 0.28, thick: 150 },
+        { color: "rgba(6, 182, 212, 0.22)",  amp: 95, freq: 0.0027, speed: -0.006, yBase: 0.54, thick: 165 },
+        { color: "rgba(236, 72, 153, 0.17)", amp: 70, freq: 0.0038, speed: 0.01, yBase: 0.78, thick: 135 }
+      ];
+
+      function drawFrame() {
+        const paused = document.body.classList.contains("paused");
+        if (!paused && !prefersReduced) t += 1;
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.globalCompositeOperation = "screen";
+
+        for (const r of ribbons) {
+          const grad = ctx.createLinearGradient(0, h * (r.yBase - 0.15), w, h * (r.yBase + 0.15));
+          grad.addColorStop(0, "transparent");
+          grad.addColorStop(0.5, r.color);
+          grad.addColorStop(1, "transparent");
+
+          ctx.beginPath();
+          const step = 36;
+          for (let x = -step; x <= w + step; x += step) {
+            const wave = Math.sin(x * r.freq + t * r.speed) * r.amp
+                       + Math.cos(x * r.freq * 0.5 - t * r.speed * 0.7) * (r.amp * 0.45);
+            const y = h * r.yBase + wave + my * 26;
+            if (x === -step) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.lineWidth = r.thick;
+          ctx.lineCap = "round";
+          ctx.strokeStyle = grad;
+          ctx.filter = "blur(36px)";
+          ctx.stroke();
+        }
+
+        ctx.filter = "none";
+        ctx.globalCompositeOperation = "source-over";
+
+        // Subtle drifting glow spots that follow pointer slightly
+        const spots = [
+          { x: w * (0.2 + 0.08 * Math.sin(t * 0.006)) + mx * 45, y: h * (0.25 + 0.06 * Math.cos(t * 0.005)) + my * 35, r: Math.max(w, h) * 0.28, c: "rgba(139, 92, 246, 0.14)" },
+          { x: w * (0.82 + 0.07 * Math.cos(t * 0.0055)) - mx * 40, y: h * (0.55 + 0.08 * Math.sin(t * 0.0045)) - my * 30, r: Math.max(w, h) * 0.3, c: "rgba(6, 182, 212, 0.12)" }
+        ];
+        for (const s of spots) {
+          const rg = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.r);
+          rg.addColorStop(0, s.c);
+          rg.addColorStop(1, "transparent");
+          ctx.fillStyle = rg;
+          ctx.fillRect(0, 0, w, h);
+        }
+
+        requestAnimationFrame(drawFrame);
+      }
+
+      resize();
+      window.addEventListener("resize", resize, { passive: true });
+      drawFrame();
+    })();
+
+    try {
+      render();
+    } catch (err) {
+      console.error("Render error:", err);
+      showToast("Render issue — check console");
+    }
+  </script>
+</body>
+</html>
