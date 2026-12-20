@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseBudget — Monthly Expenses & Budget Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-0: #090b12;
+      --bg-1: #101420;
+      --bg-2: #161b2c;
+      --text-0: #f3f4f8;
+      --text-1: #cbd5e1;
+      --text-2: #8b95ad;
+      --accent-1: #8b5cf6;
+      --accent-2: #06b6d4;
+      --accent-3: #ec4899;
+      --emerald: #10b981;
+      --border: rgba(148, 163, 184, 0.16);
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: var(--text-0);
+      background: var(--bg-0);
+      overflow-x: hidden;
+    }
+
+    /* Alive miruro-inspired moving aurora background */
+    .aurora-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background:
+        radial-gradient(circle at 15% 20%, rgba(139, 92, 246, 0.28), transparent 45%),
+        radial-gradient(circle at 85% 25%, rgba(6, 182, 212, 0.24), transparent 45%),
+        radial-gradient(circle at 50% 85%, rgba(236, 72, 153, 0.18), transparent 50%),
+        var(--bg-0);
+      filter: blur(28px);
+      animation: auroraDrift 18s ease-in-out infinite alternate;
+      will-change: transform;
+    }
+
+    body.paused .aurora-bg { animation-play-state: paused; }
+
+    @keyframes auroraDrift {
+      0%   { transform: translate3d(0, 0, 0) scale(1); }
+      50%  { transform: translate3d(-2%, 3%, 0) scale(1.06); }
+      100% { transform: translate3d(2%, -2%, 0) scale(1.03); }
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    header.app-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 20px 24px;
+      border-radius: var(--radius);
+      background: linear-gradient(120deg, rgba(139, 92, 246, 0.22), rgba(22, 27, 44, 0.9), rgba(6, 182, 212, 0.2));
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.55rem;
+      background: linear-gradient(90deg, #e9d5ff, #67e8f9);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand p { margin: 4px 0 0; color: var(--text-2); font-size: 0.9rem; }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+    button, select, input {
+      font: inherit;
+      color: var(--text-0);
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 13px;
+    }
+
+    button {
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    button:hover { transform: translateY(-1px); border-color: rgba(139, 92, 246, 0.6); }
+    button.primary {
+      background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+      border: none;
+      font-weight: 600;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-top: 20px;
+    }
+
+    .card {
+      background: rgba(16, 20, 32, 0.84);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      backdrop-filter: blur(12px);
+    }
+
+    .card label {
+      display: block;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-2);
+      margin-bottom: 8px;
+    }
+
+    .card select { width: 100%; }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 18px;
+      margin-top: 18px;
+    }
+    @media (max-width: 960px) { .main-grid { grid-template-columns: 1fr; } }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { padding: 11px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--text-2); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      background: rgba(139, 92, 246, 0.18);
+      color: #ddd6fe;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 14px;
+      margin-top: 22px;
+    }
+
+    .kpi .value { font-size: 1.4rem; font-weight: 700; margin-top: 6px; }
+    .kpi .value.good { color: var(--emerald); }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 18px;
+      margin-top: 18px;
+    }
+
+    .add-row {
+      display: grid;
+      grid-template-columns: 2fr 1.3fr 1fr auto;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    @media (max-width: 680px) { .add-row { grid-template-columns: 1fr; } }
+
+    .drawer {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 40;
+    }
+    .drawer.open { display: flex; }
+    .drawer-panel {
+      width: min(560px, 100%);
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+    }
+    .drawer-panel textarea {
+      width: 100%;
+      min-height: 110px;
+      margin-top: 8px;
+      background: var(--bg-0);
+      color: var(--text-0);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem;
+    }
+    .muted { color: var(--text-2); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="aurora-bg" aria-hidden="true"></div>
+  <div class="container">
+    <header class="app-header">
+      <div class="brand">
+        <h1>PulseBudget</h1>
+        <p>Miruro-inspired monthly expenses &amp; budget tracker • Saved locally + Sheets/CSV sync ready</p>
+      </div>
+      <div class="actions">
+        <button id="toggleMotionBtn" type="button">Pause BG</button>
+        <button id="exportCsvBtn" type="button">Export CSV</button>
+        <button id="syncDrawerBtn" type="button">Sheets Sync</button>
+        <button id="resetBtn" type="button">Reset Default</button>
+      </div>
+    </header>
+
+    <section class="controls-grid" aria-label="Filter and view controls">
+      <div class="card">
+        <label for="timeframeSelect">Timeframe View</label>
+        <select id="timeframeSelect">
+          <option value="monthly" selected>Monthly</option>
+          <option value="biweekly">Bi-weekly</option>
+          <option value="annual">Annual</option>
+        </select>
+      </div>
+      <div class="card">
+        <label for="categorySelect">Category Filter</label>
+        <select id="categorySelect">
+          <option value="All" selected>All Categories</option>
+          <option value="Family">Family</option>
+          <option value="Housing & Utilities">Housing &amp; Utilities</option>
+          <option value="Personal">Personal</option>
+          <option value="Pets">Pets</option>
+        </select>
+      </div>
+      <div class="card">
+        <label for="sortSelect">Sort By</label>
+        <select id="sortSelect">
+          <option value="desc" selected>Highest to Lowest</option>
+          <option value="asc">Lowest to Highest</option>
+          <option value="alpha">A–Z</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="main-grid">
+      <div class="card">
+        <h2 style="margin:0 0 12px;font-size:1.1rem;">Expenses Table</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Expense</th>
+              <th>Category</th>
+              <th class="num">Amount</th>
+              <th class="num">% Share</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="expensesBody"></tbody>
+        </table>
+        <form id="addForm" class="add-row">
+          <input id="expName" type="text" placeholder="Expense name" required />
+          <select id="expCat">
+            <option value="Family">Family</option>
+            <option value="Housing & Utilities">Housing &amp; Utilities</option>
+            <option value="Personal">Personal</option>
+            <option value="Pets">Pets</option>
+          </select>
+          <input id="expAmt" type="number" step="0.01" min="0" placeholder="Monthly ₱" required />
+          <button class="primary" type="submit">Add</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2 style="margin:0 0 4px;font-size:1.1rem;">Filtered &amp; Sorted View</h2>
+        <p class="muted" id="filteredMeta" style="margin:0 0 12px;"></p>
+        <table>
+          <thead>
+            <tr>
+              <th>Expense</th>
+              <th class="num">View Amount</th>
+            </tr>
+          </thead>
+          <tbody id="filteredBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="kpi-grid" aria-label="Income and budget summary">
+      <div class="card kpi">
+        <label>Total Monthly Income</label>
+        <div class="value" id="kpiIncome">₱33,000.00</div>
+      </div>
+      <div class="card kpi">
+        <label>Budgeted Income</label>
+        <div class="value" id="kpiBudget">₱30,000.00</div>
+      </div>
+      <div class="card kpi">
+        <label>Total Monthly Expenses</label>
+        <div class="value" id="kpiExpenses">₱22,400.00</div>
+      </div>
+      <div class="card kpi">
+        <label>Remaining (₱30k Budget)</label>
+        <div class="value good" id="kpiRemainingBudget">₱7,600.00</div>
+      </div>
+      <div class="card kpi">
+        <label>Unbudgeted Buffer</label>
+        <div class="value good" id="kpiBuffer">₱3,000.00</div>
+      </div>
+    </section>
+
+    <section class="charts-grid">
+      <div class="card">
+        <h2 style="margin:0 0 10px;font-size:1.05rem;">Expense Breakdown (Labeled)</h2>
+        <canvas id="donutChart"></canvas>
+      </div>
+      <div class="card">
+        <h2 style="margin:0 0 10px;font-size:1.05rem;">Budget Overview (Monthly ₱)</h2>
+        <canvas id="barChart"></canvas>
+      </div>
+    </section>
+  </div>
+
+  <div class="drawer" id="syncDrawer" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
+    <div class="drawer-panel">
+      <h2 id="syncTitle" style="margin:0 0 6px;">Google Sheets Sync Config</h2>
+      <p class="muted" style="margin:0 0 12px;">
+        Stored in your browser's <code>localStorage</code>. For two-device sync with your partner, connect a shared database (such as Supabase or Firebase) or paste a Google Apps Script webhook URL.
+      </p>
+      <label class="muted">Apps Script Web App URL (optional)</label>
+      <textarea id="webhookInput" placeholder="https://script.google.com/macros/s/.../exec"></textarea>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
+        <button id="closeDrawerBtn" type="button">Close</button>
+        <button class="primary" id="saveWebhookBtn" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "pulsebudget_state_v1";
+    const DEFAULT_STATE = {
+      income: 33000,
+      budget: 30000,
+      webhook: "",
+      expenses: [
+        { id: "1", name: "Lola", category: "Family", monthly: 2000 },
+        { id: "2", name: "Brother", category: "Family", monthly: 2600 },
+        { id: "3", name: "Boss amo Nyle", category: "Family", monthly: 5000 },
+        { id: "4", name: "Rent", category: "Housing & Utilities", monthly: 5000 },
+        { id: "5", name: "Chewey Bear Guz Vill", category: "Pets", monthly: 800 },
+        { id: "6", name: "Electricity + water", category: "Housing & Utilities", monthly: 1000 },
+        { id: "7", name: "Kuromi", category: "Personal", monthly: 6000 }
+      ]
+    };
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return structuredClone(DEFAULT_STATE);
+        const parsed = JSON.parse(raw);
+        return {
+          income: Number(parsed.income) || 33000,
+          budget: Number(parsed.budget) || 30000,
+          webhook: String(parsed.webhook || ""),
+          expenses: Array.isArray(parsed.expenses) && parsed.expenses.length
+            ? parsed.expenses
+            : structuredClone(DEFAULT_STATE.expenses)
+        };
+      } catch {
+        return structuredClone(DEFAULT_STATE);
+      }
+    }
+
+    let state = loadState();
+    const saveState = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+
+    const fmtPhp = (n) => "₱" + Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function factorFor(tf) {
+      if (tf === "biweekly") return 0.5;
+      if (tf === "annual") return 12;
+      return 1;
+    }
+
+    let donutChart, barChart;
+
+    function render() {
+      const tf = document.getElementById("timeframeSelect").value;
+      const cat = document.getElementById("categorySelect").value;
+      const sortBy = document.getElementById("sortSelect").value;
+      const mult = factorFor(tf);
+
+      const totalMonthly = state.expenses.reduce((s, e) => s + Number(e.monthly || 0), 0);
+
+      // Main table
+      const body = document.getElementById("expensesBody");
+      body.innerHTML = "";
+      state.expenses.forEach((e) => {
+        const pct = totalMonthly ? (e.monthly / totalMonthly) * 100 : 0;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${escapeHtml(e.name)}</td>
+          <td><span class="badge">${escapeHtml(e.category)}</span></td>
+          <td class="num">${fmtPhp(e.monthly * mult)}</td>
+          <td class="num">${pct.toFixed(1)}%</td>
+          <td class="num"><button type="button" data-del="${e.id}" title="Remove">×</button></td>
+        `;
+        body.appendChild(tr);
+      });
+
+      // Filtered & sorted view
+      let filtered = state.expenses.filter((e) => cat === "All" || e.category === cat);
+      if (sortBy === "desc") filtered.sort((a, b) => b.monthly - a.monthly);
+      else if (sortBy === "asc") filtered.sort((a, b) => a.monthly - b.monthly);
+      else filtered.sort((a, b) => a.name.localeCompare(b.name));
+
+      const filteredSum = filtered.reduce((s, e) => s + Number(e.monthly || 0), 0);
+      document.getElementById("filteredMeta").textContent =
+        `${cat} • ${tf[0].toUpperCase() + tf.slice(1)} total: ${fmtPhp(filteredSum * mult)}`;
+
+      const fBody = document.getElementById("filteredBody");
+      fBody.innerHTML = filtered.map((e) =>
+        `<tr><td>${escapeHtml(e.name)}</td><td class="num">${fmtPhp(e.monthly * mult)}</td></tr>`
+      ).join("");
+
+      // KPIs
+      const buffer = state.income - state.budget;
+      const remBudget = state.budget - totalMonthly;
+      document.getElementById("kpiIncome").textContent = fmtPhp(state.income);
+      document.getElementById("kpiBudget").textContent = fmtPhp(state.budget);
+      document.getElementById("kpiExpenses").textContent = fmtPhp(totalMonthly);
+      document.getElementById("kpiRemainingBudget").textContent = fmtPhp(remBudget);
+      document.getElementById("kpiBuffer").textContent = fmtPhp(buffer);
+
+      // Charts
+      const colors = ["#8b5cf6", "#06b6d4", "#ec4899", "#10b981", "#f59e0b", "#6366f1", "#14b8a6"];
+      const labels = state.expenses.map((e) => `${e.name} (${totalMonthly ? ((e.monthly / totalMonthly) * 100).toFixed(1) : 0}%)`);
+      const values = state.expenses.map((e) => e.monthly);
+
+      if (donutChart) donutChart.destroy();
+      donutChart = new Chart(document.getElementById("donutChart"), {
+        type: "doughnut",
+        data: { labels, datasets: [{ data: values, backgroundColor: colors, borderWidth: 0 }] },
+        options: { plugins: { legend: { labels: { color: "#e2e8f0" } } } }
+      });
+
+      if (barChart) barChart.destroy();
+      barChart = new Chart(document.getElementById("barChart"), {
+        type: "bar",
+        data: {
+          labels: ["Budgeted Income", "Total Expenses", "Remaining (30k)"],
+          datasets: [{
+            label: "₱",
+            data: [state.budget, totalMonthly, remBudget],
+            backgroundColor: ["#6366f1", "#ec4899", "#10b981"],
+            borderRadius: 8
+          }]
+        },
+        options: {
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#cbd5e1" }, grid: { display: false } },
+            y: { ticks: { color: "#cbd5e1" }, grid: { color: "rgba(148,163,184,0.12)" } }
+          }
+        }
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    document.getElementById("addForm").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const name = document.getElementById("expName").value.trim();
+      const category = document.getElementById("expCat").value;
+      const monthly = parseFloat(document.getElementById("expAmt").value);
+      if (!name || Number.isNaN(monthly)) return;
+      state.expenses.push({ id: String(Date.now()), name, category, monthly });
+      saveState();
+      ev.target.reset();
+      render();
+    });
+
+    document.getElementById("expensesBody").addEventListener("click", (ev) => {
+      const id = ev.target.dataset.del;
+      if (!id) return;
+      state.expenses = state.expenses.filter((e) => e.id !== id);
+      saveState();
+      render();
+    });
+
+    ["timeframeSelect", "categorySelect", "sortSelect"].forEach((id) =>
+      document.getElementById(id).addEventListener("change", render)
+    );
+
+    document.getElementById("toggleMotionBtn").addEventListener("click", (e) => {
+      document.body.classList.toggle("paused");
+      e.target.textContent = document.body.classList.contains("paused") ? "Resume BG" : "Pause BG";
+    });
+
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      const rows = [["Expense", "Category", "Monthly Average"], ...state.expenses.map((e) => [e.name, e.category, e.monthly])];
+      const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("
+");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "pulsebudget-expenses.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      state = structuredClone(DEFAULT_STATE);
+      saveState();
+      render();
+    });
+
+    const drawer = document.getElementById("syncDrawer");
+    document.getElementById("syncDrawerBtn").addEventListener("click", () => {
+      document.getElementById("webhookInput").value = state.webhook || "";
+      drawer.classList.add("open");
+    });
+    document.getElementById("closeDrawerBtn").addEventListener("click", () => drawer.classList.remove("open"));
+    document.getElementById("saveWebhookBtn").addEventListener("click", () => {
+      state.webhook = document.getElementById("webhookInput").value.trim();
+      saveState();
+      drawer.classList.remove("open");
+    });
+
+    render();
+  </script>
+</body>
+</html>
